@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>今日の献立</title>
+<title>今日の献立 v1.01</title>
 <style>
 :root{--bg:#faf7f2;--card:#fff;--text:#333;--accent:#e07a3f;--line:#e8e2d8;--muted:#888}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1e1e1e;--card:#2a2a2a;--text:#eee;--line:#3a3a3a;--muted:#aaa}}
@@ -42,7 +42,7 @@ li{margin:3px 0}
 
 <header>
   <h1>🍽 今日の献立</h1>
-  <button class="ghost" id="btnSettings">設定</button>
+  <div class="row" style="gap:6px"><button class="ghost" id="btnFridge">冷蔵庫の中身は？</button><button class="ghost" id="btnSettings">設定</button></div>
 </header>
 
 <!-- 初期設定・設定変更 -->
@@ -591,7 +591,8 @@ function pickMenus(){
   let fresh = notKept.filter(d => !recent.includes(d.id));
   const relaxed = fresh.length < need;   // 候補が足りない時だけ直近も含める
   if(relaxed) fresh = notKept;
-  const added = shuffle(fresh).slice(0, need);
+  const ranked = shuffle(fresh).map(d => [d, fridgeScore(d)]).sort((a, b) => b[1] - a[1]);
+  const added = ranked.slice(0, need).map(x => x[0]);
   current = [...keep, ...added];
   recent = [...new Set([...added.map(d => d.id), ...recent])].slice(0, RECENT_MAX);
   saveRecent(recent);
@@ -600,6 +601,7 @@ function pickMenus(){
   document.getElementById('info').textContent =
     `候補 ${pool.length}品から ${current.length}件を提示` +
     (keep.length ? `（キープ${keep.length}件を含む）` : '') +
+    (fridge.size ? `（冷蔵庫の食材を使う ${current.filter(d => fridgeScore(d) > 0).length}件）` : '') +
     (relaxed ? '（候補が少ないため直近の料理も含みます）' : '') +
     (excluded ? `（アレルギー等で ${excluded}品を除外）` : '');
 }
@@ -611,7 +613,7 @@ function renderList(){
   }
   list.innerHTML = current.map(d => `
     <div class="card" data-id="${d.id}">
-      <div><span class="genre">${d.g}</span><span class="name">${d.name}</span> <span class="muted">約${d.time}分</span></div>
+      <div><span class="genre">${d.g}</span><span class="name">${d.name}</span> <span class="muted">約${d.time}分</span>${fridge.size && fridgeScore(d) > 0 ? ' <span class="tag">食材あり</span>' : ''}</div>
       <label class="chk" onclick="event.stopPropagation()"><input type="checkbox" data-keep="${d.id}" ${kept.has(d.id)?'checked':''}>キープ</label>
     </div>`).join('');
   list.querySelectorAll('.card').forEach(c => c.onclick = () => openRecipe(+c.dataset.id));
@@ -652,10 +654,69 @@ function openRecipe(id){
 }
 function closeRecipe(){
   document.getElementById('overlay').classList.remove('open');
+  if(fridgeChanged){ fridgeChanged = false; pickMenus(); }
 }
 document.getElementById('overlay').onclick = e => {
   if(e.target.id === 'overlay') closeRecipe();
 };
+
+/* ---------- 冷蔵庫の中身 ---------- */
+const FRIDGE_KEY = 'dinnerMenuFridge';
+const FRIDGE_ITEMS = [
+  ['鶏肉', ['鶏']], ['豚肉', ['豚']], ['牛肉', ['牛']], ['ひき肉', ['ひき肉', '挽き肉']],
+  ['ベーコン', ['ベーコン']], ['ソーセージ', ['ウインナー', 'ソーセージ']], ['卵', ['卵']], ['豆腐', ['豆腐']],
+  ['鮭', ['鮭']], ['さば', ['さば']], ['ぶり', ['ぶり']], ['たら', ['たら']],
+  ['えび', ['えび']], ['いか', ['いか']], ['あさり', ['あさり']], ['ツナ缶', ['ツナ']],
+  ['じゃがいも', ['じゃがいも']], ['玉ねぎ', ['玉ねぎ']], ['にんじん', ['にんじん']], ['大根', ['大根']],
+  ['キャベツ', ['キャベツ']], ['ほうれん草', ['ほうれん草']], ['きゅうり', ['きゅうり']], ['トマト', ['トマト']],
+  ['なす', ['なす', '茄子']], ['ピーマン', ['ピーマン']], ['もやし', ['もやし']], ['ねぎ', ['ねぎ']],
+  ['きのこ', ['しめじ', 'エリンギ', 'マッシュルーム', 'きくらげ']]
+];
+let fridge = loadFridge();
+let fridgeChanged = false;
+function loadFridge(){
+  try{
+    const a = JSON.parse(localStorage.getItem(FRIDGE_KEY));
+    if(Array.isArray(a)) return new Set(a);
+  }catch(e){}
+  return new Set();
+}
+function saveFridge(){
+  try{ localStorage.setItem(FRIDGE_KEY, JSON.stringify([...fridge])); }catch(e){}
+}
+/* そのメニューが、チェックされた食材をいくつ使うか */
+function fridgeScore(d){
+  return FRIDGE_ITEMS.filter(([label, keys]) =>
+    fridge.has(label) && d.ing.some(i => keys.some(k => i[0].includes(k)))
+  ).length;
+}
+function openFridge(){
+  const sheet = document.getElementById('sheet');
+  sheet.innerHTML = `
+    <h2>冷蔵庫の中身は？</h2>
+    <p class="muted">今あるものにチェックすると、その食材を使うメニューを優先して提示します。</p>
+    <div class="row" style="margin:10px 0">${FRIDGE_ITEMS.map(([label]) =>
+      `<label class="chk"><input type="checkbox" data-f="${label}" ${fridge.has(label)?'checked':''}>${label}</label>`
+    ).join('')}</div>
+    <div class="row" style="margin-top:14px">
+      <button class="ghost" id="btnFridgeClear" style="flex:1">すべて外す</button>
+      <button id="btnFridgeClose" style="flex:1">閉じる</button>
+    </div>`;
+  sheet.querySelectorAll('input[data-f]').forEach(c => c.onchange = () => {
+    c.checked ? fridge.add(c.dataset.f) : fridge.delete(c.dataset.f);
+    saveFridge();
+    fridgeChanged = true;
+  });
+  document.getElementById('btnFridgeClear').onclick = () => {
+    fridge.clear();
+    saveFridge();
+    fridgeChanged = true;
+    openFridge();
+  };
+  document.getElementById('btnFridgeClose').onclick = closeRecipe;
+  document.getElementById('overlay').classList.add('open');
+}
+document.getElementById('btnFridge').onclick = openFridge;
 
 /* ---------- 起動 ---------- */
 settings = loadSettings();
