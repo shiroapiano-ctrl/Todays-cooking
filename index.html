@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>今日の献立 v1.01</title>
+<title>今日の献立</title>
 <style>
 :root{--bg:#faf7f2;--card:#fff;--text:#333;--accent:#e07a3f;--line:#e8e2d8;--muted:#888}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1e1e1e;--card:#2a2a2a;--text:#eee;--line:#3a3a3a;--muted:#aaa}}
@@ -40,10 +40,7 @@ li{margin:3px 0}
 </head>
 <body>
 
-<header>
-  <h1>🍽 今日の献立</h1>
-  <div class="row" style="gap:6px"><button class="ghost" id="btnFridge">冷蔵庫の中身は？</button><button class="ghost" id="btnSettings">設定</button></div>
-</header>
+<header style="flex-direction:column;align-items:stretch;gap:8px"><h1 style="white-space:nowrap">🍽 今日の献立</h1><div class="row" style="gap:6px;justify-content:flex-end"><button class="ghost" id="btnFridge">冷蔵庫の中身は？</button><button class="ghost" id="btnAdd">追加</button><button class="ghost" id="btnSettings">設定</button></div></header>
 
 <!-- 初期設定・設定変更 -->
 <section id="setup" hidden>
@@ -76,6 +73,7 @@ li{margin:3px 0}
 const KEY = 'dinnerMenuApp';
 const ALLERGENS = ['卵','乳','小麦','えび','かに','そば','落花生','大豆'];
 const GENRE_LABEL = {all:'全部', 和:'和', 洋:'洋', 中:'中'};
+const GENRE_NAME = {和:'和食', 洋:'洋食', 中:'中華'};
 
 /* 料理データ（すべて1人前）
    ing: [材料名, 1人前の分量, 単位, 調味料フラグ(1なら人数に応じて控えめに増量)] */
@@ -613,7 +611,7 @@ function renderList(){
   }
   list.innerHTML = current.map(d => `
     <div class="card" data-id="${d.id}">
-      <div><span class="genre">${d.g}</span><span class="name">${d.name}</span> <span class="muted">約${d.time}分</span>${fridge.size && fridgeScore(d) > 0 ? ' <span class="tag">食材あり</span>' : ''}</div>
+      <div><span class="genre">${d.g}</span><span class="name">${d.name}</span> <span class="muted">${d.time ? '約' + d.time + '分' : 'オリジナル'}</span>${fridge.size && fridgeScore(d) > 0 ? ' <span class="tag">食材あり</span>' : ''}</div>
       <label class="chk" onclick="event.stopPropagation()"><input type="checkbox" data-keep="${d.id}" ${kept.has(d.id)?'checked':''}>キープ</label>
     </div>`).join('');
   list.querySelectorAll('.card').forEach(c => c.onclick = () => openRecipe(+c.dataset.id));
@@ -639,15 +637,22 @@ function scaleAmt(ing, n){
 function openRecipe(id){
   const d = DATA.find(x => x.id === id);
   const n = settings.people;
+  const ings = d.custom
+    ? d.ing.map(i => `<li>${i[0]}</li>`).join('')
+    : d.ing.map(i => `<li>${scaleAmt(i, n)}</li>`).join('');
+  const meta = d.custom
+    ? `${GENRE_NAME[d.g]} ・ オリジナル ・ ${n}人分`
+    : `${GENRE_NAME[d.g]} ・ 調理時間 約${d.time}分 ・ ${n}人分`;
+  const steps = d.custom
+    ? '<p class="muted">作り方は未登録です（材料のみ）。</p>'
+    : `<h3>作り方</h3><ol>${d.steps.map(s => `<li>${s}</li>`).join('')}</ol><p class="muted">※調味料は人数に合わせて控えめに増量しています。</p>`;
   document.getElementById('sheet').innerHTML = `
     <h2>${d.name}</h2>
-    <p class="muted">${d.g}食 ・ 調理時間 約${d.time}分 ・ ${n}人分</p>
+    <p class="muted">${meta}</p>
     ${d.tags.length ? `<div>${d.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>` : ''}
     <h3>材料</h3>
-    <ul>${d.ing.map(i => `<li>${scaleAmt(i, n)}</li>`).join('')}</ul>
-    <h3>作り方</h3>
-    <ol>${d.steps.map(s => `<li>${s}</li>`).join('')}</ol>
-    <p class="muted">※調味料は人数に合わせて控えめに増量しています。</p>
+    <ul>${ings}</ul>
+    ${steps}
     <button id="btnClose" style="width:100%;margin-top:12px">閉じる</button>`;
   document.getElementById('btnClose').onclick = closeRecipe;
   document.getElementById('overlay').classList.add('open');
@@ -670,7 +675,7 @@ const FRIDGE_ITEMS = [
   ['じゃがいも', ['じゃがいも']], ['玉ねぎ', ['玉ねぎ']], ['にんじん', ['にんじん']], ['大根', ['大根']],
   ['キャベツ', ['キャベツ']], ['ほうれん草', ['ほうれん草']], ['きゅうり', ['きゅうり']], ['トマト', ['トマト']],
   ['なす', ['なす', '茄子']], ['ピーマン', ['ピーマン']], ['もやし', ['もやし']], ['ねぎ', ['ねぎ']],
-  ['きのこ', ['しめじ', 'エリンギ', 'マッシュルーム', 'きくらげ']]
+  ['きのこ', ['きのこ', 'しめじ', 'エリンギ', 'マッシュルーム', 'きくらげ']]
 ];
 let fridge = loadFridge();
 let fridgeChanged = false;
@@ -717,6 +722,110 @@ function openFridge(){
   document.getElementById('overlay').classList.add('open');
 }
 document.getElementById('btnFridge').onclick = openFridge;
+
+/* ---------- 追加（オリジナル料理） ---------- */
+const CUSTOM_KEY = 'dinnerMenuCustom';
+/* [表示名, 照合キー, アレルゲン] */
+const MATERIALS = [
+  ['鶏肉', ['鶏'], []], ['豚肉', ['豚'], []], ['牛肉', ['牛'], []], ['ひき肉', ['ひき肉', '挽き肉'], []],
+  ['ベーコン', ['ベーコン'], []], ['ソーセージ', ['ウインナー', 'ソーセージ'], []], ['卵', ['卵'], ['卵']], ['豆腐', ['豆腐'], ['大豆']],
+  ['鮭', ['鮭'], []], ['さば', ['さば'], []], ['ぶり', ['ぶり'], []], ['たら', ['たら'], []],
+  ['えび', ['えび'], ['えび']], ['いか', ['いか'], []], ['あさり', ['あさり'], []], ['ツナ缶', ['ツナ'], []],
+  ['じゃがいも', ['じゃがいも'], []], ['玉ねぎ', ['玉ねぎ'], []], ['にんじん', ['にんじん'], []], ['大根', ['大根'], []],
+  ['キャベツ', ['キャベツ'], []], ['ほうれん草', ['ほうれん草'], []], ['きゅうり', ['きゅうり'], []], ['トマト', ['トマト'], []],
+  ['なす', ['なす', '茄子'], []], ['ピーマン', ['ピーマン'], []], ['もやし', ['もやし'], []], ['ねぎ', ['ねぎ'], []],
+  ['きのこ', ['きのこ', 'しめじ', 'エリンギ', 'マッシュルーム', 'きくらげ'], []],
+  ['ご飯', ['ご飯'], []], ['パン・麺', ['パン', '麺', 'パスタ'], ['小麦']], ['牛乳', ['牛乳'], ['乳']], ['バター', ['バター'], ['乳']],
+  ['チーズ', ['チーズ'], ['乳']], ['生クリーム', ['生クリーム'], ['乳']], ['味噌', ['味噌'], ['大豆']], ['かに', ['かに'], ['かに']],
+  ['そば', ['そば'], ['そば']], ['ピーナッツ', ['ピーナッツ'], ['落花生']]
+];
+let addGenre = null;
+let addName = '';
+let addMats = new Set();
+
+function loadCustom(){
+  try{
+    const a = JSON.parse(localStorage.getItem(CUSTOM_KEY));
+    if(Array.isArray(a)) return a;
+  }catch(e){}
+  return [];
+}
+function saveCustom(list){
+  try{ localStorage.setItem(CUSTOM_KEY, JSON.stringify(list)); }catch(e){}
+}
+function openAdd(note){
+  const mine = loadCustom();
+  document.getElementById('sheet').innerHTML = `
+    <h2>レパートリーを追加</h2>
+    <p class="muted">カテゴリーと料理名、材料を選ぶだけで登録できます。</p>
+    <h3>カテゴリー</h3>
+    <div class="row">${['和', '洋', '中'].map(g =>
+      `<button class="ghost ${addGenre === g ? 'sel' : ''}" data-g="${g}">${GENRE_NAME[g]}</button>`).join('')}</div>
+    <h3>料理名</h3>
+    <input id="addName" type="text" maxlength="30" placeholder="例：肉じゃが" value="${addName}"
+      style="width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text)">
+    <h3>材料（複数選択）</h3>
+    <div class="row">${MATERIALS.map(([label]) =>
+      `<label class="chk"><input type="checkbox" data-m="${label}" ${addMats.has(label) ? 'checked' : ''}>${label}</label>`).join('')}</div>
+    <p id="addMsg" class="muted" style="color:var(--accent);min-height:1.2em">${note || ''}</p>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="btnAddClose" style="flex:1">閉じる</button>
+      <button id="btnAddSave" style="flex:1">保存</button>
+    </div>
+    <h3>登録済み（${mine.length}件）</h3>
+    <div>${mine.map(d => `
+      <div class="panel" style="display:flex;justify-content:space-between;align-items:center;margin:6px 0;padding:10px 14px">
+        <span>${d.g}・${d.name}</span>
+        <button class="ghost" data-del="${d.id}">削除</button>
+      </div>`).join('') || '<p class="muted">まだありません</p>'}</div>`;
+
+  const sheet = document.getElementById('sheet');
+  document.getElementById('addName').oninput = e => { addName = e.target.value; };
+  sheet.querySelectorAll('button[data-g]').forEach(b => b.onclick = () => {
+    addGenre = b.dataset.g;
+    openAdd();
+  });
+  sheet.querySelectorAll('input[data-m]').forEach(c => c.onchange = () => {
+    c.checked ? addMats.add(c.dataset.m) : addMats.delete(c.dataset.m);
+  });
+  sheet.querySelectorAll('button[data-del]').forEach(b => b.onclick = () => {
+    const id = +b.dataset.del;
+    saveCustom(loadCustom().filter(d => d.id !== id));
+    const idx = DATA.findIndex(d => d.id === id);
+    if(idx >= 0) DATA.splice(idx, 1);
+    fridgeChanged = true;
+    openAdd('削除しました');
+  });
+  document.getElementById('btnAddSave').onclick = () => {
+    const msg = document.getElementById('addMsg');
+    const name = addName.trim();
+    if(!addGenre){ msg.textContent = 'カテゴリーを選んでください'; return; }
+    if(!name){ msg.textContent = '料理名を入力してください'; return; }
+    if(addMats.size === 0){ msg.textContent = '材料を1つ以上選んでください'; return; }
+    const mats = [...addMats];
+    const tags = [...new Set(mats.flatMap(l => (MATERIALS.find(m => m[0] === l) || [l, [], []])[2]))];
+    const dish = {
+      id: Math.max(...DATA.map(d => d.id)) + 1,
+      g: addGenre, name, time: null, tags,
+      ing: mats.map(l => [l, 0, '']), steps: [], custom: true
+    };
+    const list = loadCustom();
+    list.push(dish);
+    saveCustom(list);
+    DATA.push(dish);
+    fridgeChanged = true;
+    addName = '';
+    addMats = new Set();
+    addGenre = null;
+    openAdd('保存しました');
+  };
+  document.getElementById('btnAddClose').onclick = closeRecipe;
+  document.getElementById('overlay').classList.add('open');
+}
+document.getElementById('btnAdd').onclick = () => openAdd('');
+
+/* 保存済みのオリジナル料理を読み込む */
+loadCustom().forEach(d => DATA.push(d));
 
 /* ---------- 起動 ---------- */
 settings = loadSettings();
